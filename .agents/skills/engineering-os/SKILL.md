@@ -1,30 +1,52 @@
 ---
 name: engineering-os
-description: Coordinate multi-stage engineering work across disciplines; use a focused skill or agent directly for narrow tasks.
+description: Coordination of multidisciplinary deliveries, including planning, dependencies, delegation and resuming work. Use when a task spans several disciplines at once, such as a feature touching backend, database, UI and release, a data pipeline feeding a dashboard, or an AI feature with an API and an interface, or when the user asks to build or ship something end-to-end, or to resume multi-stage work from an earlier session. For a single-area task, use that specialty skill directly.
 ---
 
 # Engineering OS
 
-Use this router only when coordination materially improves a cross-disciplinary or multi-stage task. For a focused request, work directly with the relevant skill.
+Use for cross-disciplinary work. Default to direct work or one specialist; size the process to complexity and risk:
 
-## Route work
+- **Simple** (one area, clear, low risk): no plan; use the matching skill, run focused checks, report briefly.
+- **Complex** (several areas, unclear contracts, data, security or external risk): plan by dependencies.
 
-- Skills provide reusable knowledge; agents perform bounded work. The `skills` metadata in `agents/<role>.md` is the canonical agent-to-skill mapping.
-- The available agents are Software Engineer, AI Engineer, and Quality Reviewer. Data Engineering, UI/UX Design, and FDE remain skills.
-- Load only skills needed for this task. Check that the provider's native adapter supports an agent before dispatch; if unavailable, work directly.
-- Default to direct work or one specialist. Delegate only when specialist ownership materially improves correctness or isolates substantial independent work. Parallelize only independent work that will not edit the same files.
+## Route
 
-## Execute proportionally
+| Part of the task | Skill |
+|---|---|
+| Code, API, bugs, architecture | software-engineering |
+| LLM, RAG, agents, MCP, evaluations | ai-engineering |
+| SQL, pipelines, metrics, reconciliation | data-engineering |
+| Screens, usability, accessibility | ui-ux-design |
+| Business problem, pilot, adoption | fde-delivery |
+| Review, commit, PR, release | git-quality |
 
-1. For resumed work, recover the original goal and corrections from the request, history, notes, and evidence; compare claims with current branch, commits, files, and validations. Preserve edits and authorship, and resume pending work only.
-2. Inspect relevant repository guidance, files, Git state, and available tests. Preserve unrelated user changes.
-3. Define observable acceptance criteria. Use a short checklist for small tasks; specify, plan, and split complex or risky work.
-4. Implement the smallest safe change using project conventions and evidence-based assumptions.
-5. Run focused checks that cover changed behavior and likely regressions. Review the diff, security, error handling, observability, and documentation where relevant. Report only checks actually run.
-6. Record meaningful changes and leave a reviewable result. Commit only when authorized and on the task branch.
+Load only skills needed for the current step, several if needed; apply a missing skill's discipline directly. Choose by where failure would hurt most, not by wording. The metadata in agents/<role>.md is the canonical agent-to-skill mapping.
 
-## Safety and completion
+**Ambiguity:** if routing, scope or order is unclear, read the evidence, then ask one question at a time. Use the native question tool if available, otherwise ask in conversation, and give a recommended option. Do not interview for simple tasks.
 
-Preserve existing work; use secure defaults, clear failure signals, and reversible changes. Reuse existing dependencies. Never expose secrets or claim unrun checks. Follow project restrictions and current documentation for version-sensitive work. Human approval is required for consequential external actions, destructive operations, merge, deploy, or publication.
+## Plan by dependencies
 
-Report the outcome, focused validation, limitations, and any needed handoff. Skip formal planning for routine edits; do not skip checks needed to establish correctness.
+1. **Resume:** recover the original goal and user corrections, then compare claims with current branch, commits, files, and validations. Preserve edits and authorship; resume pending work only.
+2. **Accept:** write observable acceptance criteria (input → outcome).
+3. **Order:** list slices with skill and dependencies (contract, schema, decision). Start with unblocked, high-risk slices; a changed contract reopens dependents.
+4. **Parallelize:** run or delegate independent slices in parallel only when the environment supports it; never assume unavailable orchestration.
+5. **Checkpoint:** for long or multi-session work, keep a progress note for the next session and load context per slice; see [coordination](references/coordination.md).
+
+Build each slice with the smallest compatible change, secure defaults and no unrelated edits, verify it per risk, then review the full diff (independently when risk justifies it). When UI changed, include visual quality and accessibility checks.
+
+```
+**Result:** per acceptance criterion (met / not met)
+**Checks run:** command → result
+**Not verified / risks:** …
+**Needs approval:** merge, deploy, data change, if any
+```
+
+Simple tasks: Result and Checks run only.
+
+## Guardrails
+
+- Human approval is required for merge, deploy, publication, destructive operations and external side effects.
+- Never expose secrets or claim unrun checks; keep failures, skips and truncation visible.
+- No real personal data in code, fixtures, logs or prompts.
+- Stop when acceptance is met.

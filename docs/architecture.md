@@ -64,7 +64,7 @@ Consulta de veículos, comparação e mídia é determinística. Qualificação 
 
 ### ADR-008: política comercial financeira é externa ao LLM
 
-O assistente só faz pré-vendas informativas. Não informa preço, parcelas, taxas, descontos, promoções, condições de pagamento ou avaliação de usados e não negocia, reserva nem fecha venda. `CommercialPolicyEngine` classifica solicitações e valida respostas sem depender do modelo. Oferta pode permanecer no domínio/catalog interno, mas não há ferramenta financeira na superfície do agente e a projeção para contexto do modelo usa allowlist de campos não financeiros. Pedido proibido recebe resposta segura e opção de consultor.
+O assistente faz pré-vendas informativas. Com foco comercial e ciclo V2, o backend pode informar somente os valores iniciais por motorização do B10 e do C10 conforme a tabela aprovada, com confirmação na loja. A exceção comercial é validada por texto e fonte exatos. Valores exatos, parcelas, taxas, descontos, promoções, condições de pagamento e valores de avaliação do usado ficam com a loja. A classificação e a validação são independentes do modelo. A projeção no contexto do LLM usa somente campos não financeiros. A escolha de conversar com um consultor é do cliente e o compartilhamento exige consentimento.
 
 ### ADR-009: readiness verifica Postgres e Redis
 

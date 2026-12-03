@@ -40,7 +40,7 @@ async def test_new_customer_screenshot_journey_can_choose_first_option_without_c
         assert_customer_language(response)
         assert "BEV" not in response.text and "REEV" not in response.text
     offered = agent.sessions[("local", "new-customer")]["offered_vehicle_ids"]
-    assert offered == ["b10-bev", "b10-reev", "c10-bev"]
+    assert offered == ["b10-bev", "b10-reev", "c10-bev", "c10-reev"]
     response = await agent.turn("new-customer", "A primeira opção")
     state = agent.sessions[("local", "new-customer")]
     assert state["lead_profile"]["vehicle_id"] == "b10-bev"
@@ -76,20 +76,21 @@ async def test_friendly_variant_menu_and_simple_explanation_preserve_context():
     assert response.media_ids and "ultra-híbrido" in response.text
 
 
-async def test_offered_options_survive_server_restart_without_cross_contact_memory(tmp_path):
+@pytest.mark.parametrize("choice", ["A segunda opção", "o 2", "opção 2", "gostei vou no 2", "Gostei, vou de 2!"])
+async def test_offered_options_survive_server_restart_without_cross_contact_memory(tmp_path, choice):
     store = PilotStore(str(tmp_path / "contacts.sqlite3"))
     one = store.open_thread("synthetic-contact-one", "whatsapp:test")
     two = store.open_thread("synthetic-contact-two", "whatsapp:test")
     agent = make_agent(store)
     await agent.turn(one["conversation_id"], "Quero conhecer o B10", owner=one["owner"])
     restarted = make_agent(PilotStore(str(tmp_path / "contacts.sqlite3")))
-    selected = await restarted.turn(one["conversation_id"], "A segunda opção", owner=one["owner"])
+    selected = await restarted.turn(one["conversation_id"], choice, owner=one["owner"])
     assert selected.media_ids
     assert (
         restarted.sessions[(one["owner"], one["conversation_id"])]["lead_profile"]["vehicle_id"]
         == "b10-reev"
     )
-    other = await restarted.turn(two["conversation_id"], "A segunda opção", owner=two["owner"])
+    other = await restarted.turn(two["conversation_id"], choice, owner=two["owner"])
     assert not other.media_ids
     assert (
         restarted.sessions[(two["owner"], two["conversation_id"])]["lead_profile"]["vehicle_id"]
@@ -100,7 +101,7 @@ async def test_offered_options_survive_server_restart_without_cross_contact_memo
 async def test_explicit_model_change_invalidates_old_menu():
     agent = make_agent()
     await agent.turn("change", "Quero conhecer o B10")
-    await agent.turn("change", "Agora quero o C10")
+    await agent.turn("change", "Agora quero o C10 elétrico")
     response = await agent.turn("change", "A primeira opção")
     assert not response.media_ids
     assert agent.sessions[("local", "change")]["lead_profile"]["vehicle_id"] == "c10-bev"
@@ -163,3 +164,13 @@ async def test_pre_update_server_menu_can_be_resumed_but_user_text_cannot_forge_
             thread["conversation_id"], "A primeira opção", owner=thread["owner"]
         )
         assert bool(response.media_ids) == expected_media
+
+
+async def test_fourth_catalog_option_resolves_c10_reev_without_borrowing_bev_photos():
+    agent = make_agent()
+    menu = await agent.turn("synthetic-fourth-option", "Quais carros vocês têm?")
+    assert "4. C10 ultra-híbrido" in menu.text
+    answer = await agent.turn("synthetic-fourth-option", "A quarta opção")
+    assert agent.sessions["local", "synthetic-fourth-option"]["lead_profile"]["vehicle_id"] == "c10-reev"
+    assert "C10 ultra-híbrido" in answer.text
+    assert not answer.media_ids

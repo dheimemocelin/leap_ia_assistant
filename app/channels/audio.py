@@ -60,6 +60,7 @@ class AudioFile:
 def _ogg_duration(data):
     offset, serial, sequence, granule, pre_skip = 0, None, 0, None, None
     ended = False
+    complete_final_page = False
     while offset < len(data):
         if data[offset : offset + 4] != b"OggS" or offset + 27 > len(data):
             raise AudioError("invalid_ogg")
@@ -102,8 +103,15 @@ def _ogg_duration(data):
                 raise AudioError("invalid_ogg_duration")
             granule = position
         ended = bool(header[5] & 4)
+        complete_final_page = bool(table and table[-1] < 255 and position != 2**64 - 1)
         offset = end
-    if not ended or granule is None or pre_skip is None or granule <= pre_skip:
+    # Some WhatsApp voice notes end on a complete page without setting the EOS bit.
+    if (
+        not (ended or complete_final_page)
+        or granule is None
+        or pre_skip is None
+        or granule <= pre_skip
+    ):
         raise AudioError("invalid_ogg_duration")
     return (granule - pre_skip) / 48000
 

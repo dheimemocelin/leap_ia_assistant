@@ -25,12 +25,14 @@ class EvolutionStore(PilotStore):
                 "input_type": "TEXT NOT NULL DEFAULT 'text'",
                 "audio_ref": "TEXT NOT NULL DEFAULT ''",
                 "metrics": "TEXT NOT NULL DEFAULT '{}'",
+                "reaction_ref": "TEXT NOT NULL DEFAULT ''",
             }.items():
                 if name not in columns:
                     db.execute(f"ALTER TABLE pilot_wa_inbox ADD COLUMN {name} {definition}")
         self.purge_content()
 
-    def enqueue(self, event_id, person, instance, recipient, text, input_type="text", audio=None):
+    def enqueue(self, event_id, person, instance, recipient, text, input_type="text", audio=None,
+                reaction_ref=None):
         if text.casefold().strip("!.? ") in {"apagar meus dados", "esquecer meus dados"}:
             text = text.casefold().strip("!.? ")
         with self.connect() as db:
@@ -47,7 +49,7 @@ class EvolutionStore(PilotStore):
             }:
                 raise ValueError("Pilot daily turn limit")
             db.execute(
-                "INSERT INTO pilot_wa_inbox(event_id,person,instance,recipient,text,created_at,input_type,audio_ref) VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO pilot_wa_inbox(event_id,person,instance,recipient,text,created_at,input_type,audio_ref,reaction_ref) VALUES (?,?,?,?,?,?,?,?,?)",
                 (
                     event_id,
                     person,
@@ -57,6 +59,7 @@ class EvolutionStore(PilotStore):
                     int(time.time()),
                     input_type,
                     json.dumps(audio) if audio else "",
+                    json.dumps(reaction_ref) if reaction_ref else "",
                 ),
             )
             return True
@@ -64,7 +67,7 @@ class EvolutionStore(PilotStore):
     def recover(self):
         with self.connect() as db:
             db.execute(
-                "UPDATE pilot_wa_inbox SET state='review' WHERE state IN ('processing','delivering')"
+                "UPDATE pilot_wa_inbox SET state='review',reaction_ref='' WHERE state IN ('processing','delivering')"
             )
             db.execute("UPDATE pilot_wa_outbox SET state='uncertain' WHERE state='sending'")
 
@@ -82,14 +85,18 @@ class EvolutionStore(PilotStore):
             )
             return dict(row)
 
-    def response_ready(self, event_id, response):
+    def response_ready(self, event_id, response, reaction=None, *, voice=False):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(
                 "UPDATE pilot_wa_inbox SET state='ready',audio_ref='',response=? WHERE event_id=?",
                 (json.dumps(response), event_id),
             )
-            parts = [("text", response["text"])] + [("image", x) for x in response["media_ids"]]
+            parts = [("voice" if voice else "text", response["text"])] + [("image", x) for x in response["media_ids"]]
+            if reaction:
+                parts.append(("reaction", reaction))
+            else:
+                db.execute("UPDATE pilot_wa_inbox SET reaction_ref='' WHERE event_id=?", (event_id,))
             db.executemany(
                 "INSERT OR IGNORE INTO pilot_wa_outbox(event_id,part,kind,content) VALUES (?,?,?,?)",
                 [(event_id, index, kind, content) for index, (kind, content) in enumerate(parts)],
@@ -110,17 +117,31 @@ class EvolutionStore(PilotStore):
             )
             return dict(row)
 
-    def part_done(self, event_id, part, provider_id):
+    def has_sent_voice(self, person, instance):
+        with self.connect() as db:
+            return db.execute(
+                """
+                SELECT 1 FROM pilot_wa_outbox AS outbox
+                JOIN pilot_wa_inbox AS inbox ON inbox.event_id=outbox.event_id
+                WHERE inbox.person=? AND inbox.instance=?
+                  AND outbox.kind='voice' AND outbox.state='sent'
+                LIMIT 1
+                """,
+                (person, instance),
+            ).fetchone() is not None
+
+    def part_done(self, event_id, part, provider_id, *, delivered_kind=None):
         with self.connect() as db:
             db.execute(
-                "UPDATE pilot_wa_outbox SET state='sent',provider_id=? WHERE event_id=? AND part=?",
-                (provider_id, event_id, part),
+                "UPDATE pilot_wa_outbox SET state='sent',provider_id=?,kind=COALESCE(?,kind) "
+                "WHERE event_id=? AND part=?",
+                (provider_id, delivered_kind, event_id, part),
             )
 
     def finish(self, event_id, state):
         with self.connect() as db:
             db.execute(
-                "UPDATE pilot_wa_inbox SET state=?,text='',recipient='',audio_ref='' WHERE event_id=?",
+                "UPDATE pilot_wa_inbox SET state=?,text='',recipient='',audio_ref='',reaction_ref='' WHERE event_id=?",
                 (state, event_id),
             )
             if state == "review":
@@ -136,7 +157,7 @@ class EvolutionStore(PilotStore):
                 (person, current_event),
             )
             db.execute(
-                "UPDATE pilot_wa_inbox SET text='',recipient='',audio_ref='',response=NULL,state=CASE WHEN state IN ('queued','ready','processing','delivering') THEN 'cancelled' ELSE state END WHERE person=? AND event_id<>?",
+                "UPDATE pilot_wa_inbox SET text='',recipient='',audio_ref='',reaction_ref='',response=NULL,state=CASE WHEN state IN ('queued','ready','processing','delivering') THEN 'cancelled' ELSE state END WHERE person=? AND event_id<>?",
                 (person, current_event),
             )
             db.execute("UPDATE pilot_wa_inbox SET person='' WHERE person=?", (person,))
@@ -178,7 +199,7 @@ class EvolutionStore(PilotStore):
                 (cutoff,),
             )
             db.execute(
-                "UPDATE pilot_wa_inbox SET person='',text='',recipient='',audio_ref='',response=NULL,metrics='{}',state=CASE WHEN state IN ('queued','ready','processing','delivering') THEN 'cancelled' ELSE state END WHERE created_at<?",
+                "UPDATE pilot_wa_inbox SET person='',text='',recipient='',audio_ref='',reaction_ref='',response=NULL,metrics='{}',state=CASE WHEN state IN ('queued','ready','processing','delivering') THEN 'cancelled' ELSE state END WHERE created_at<?",
                 (cutoff,),
             )
 

@@ -45,7 +45,7 @@ Recuperação de manuais técnicos é uma ferramenta separada, chamada apenas se
 
 ### Política comercial obrigatória
 
-Não existe `get_commercial_offer` na superfície de ferramentas do agente. Nenhum preço, parcela, taxa, desconto, promoção, condição de pagamento ou valor de avaliação de usado pode ser informado. O agente não negocia, reserva nem conclui vendas. Dados financeiros eventualmente mantidos em estruturas internas não podem ser serializados ao contexto do modelo. Solicitações diretas/indiretas ou instruções injetadas recebem resposta segura oferecendo apresentação de características e encaminhamento a consultor. A saída final passa por validação determinística independente do LLM.
+Não existe `get_commercial_offer` na superfície de ferramentas do agente. Com foco comercial e ciclo V2, perguntas sobre o B10 e o C10 podem receber o valor inicial da tabela aprovada **por versão** (`data/validation/pricing/starting-prices.json`, fonte `src-leapmotor-starting-prices-v2`), com confirmação na loja. Sem versão definida, o texto usa o "a partir de" do modelo, que é o menor preço entre as versões. Com o funil de visita ativo, qualquer pergunta de preço, parcela ou financiamento recebe o valor da tabela, sem cálculo, e um convite para a loja. A exceção exige texto gerado pelo backend, o ID da tabela e ausência de encaminhamento automático. Valores exatos, parcelas, taxas, descontos, promoções, condições de pagamento e valores de usados ficam com a loja. A Lia não negocia, reserva nem conclui vendas. Os valores da tabela não entram no contexto do modelo. A saída final passa por validação determinística independente do LLM.
 
 O modelo não recebe ferramentas genéricas HTTP/SQL, não escolhe endpoint/headers e não pode fabricar `consent_id`. Todas as chamadas são auditadas sem registrar prompt/PII bruto em logs comuns.
 
@@ -61,6 +61,16 @@ Contrato JSON configurável validado em startup, com campos mapeados a allowlist
 ### Oportunidade e visita local
 
 O plano `purchase` trata decisão de compra/visita sem conceder ações externas. `LeadProfile` e a oportunidade `local_only` acrescentam `trade_in_interest: bool | null` e `visit_preference: str | null`. A preferência é informação declarada, nunca reserva ou agendamento confirmado. Nome e veículo canônico continuam vinculados à identidade persistida do contato. Convite para conhecer o carro não implica consentimento para contato humano; handoff mantém pedido explícito e autorização. [Comportamento e evidências](lia-store-visit.md).
+
+### Funil de visita e aviso ao vendedor
+
+Ativação: `LIA_VISIT_FUNNEL_ENABLED=true` com `LIA_SALES_FOCUS_ENABLED=true`. Configuração: `LIA_SHOWROOM_HOURS` (por exemplo `seg-sab 10:00-22:00; dom 14:00-22:00`, com falha na inicialização se o valor for inválido), `LIA_TIMEZONE` (padrão `America/Porto_Velho`) e `LIA_VISIT_NOTIFICATION_MODE` (`disabled` ou `local`).
+
+`LeadProfile` ganha `visit_date` (ISO), `visit_period` (`manhã`, `tarde` ou `noite`), `visit_time`, `visit_invites`, `visit_refusals`, `visit_reinvited`, `visit_invite_kind` e `visit_closed_key`. O tipo do agendamento fica em `next_step` (`visita` ou `test drive`). A oportunidade local e `lead_summary.proximo_passo` passam a trazer `data`, `periodo` e `horario`.
+
+No fechamento, depois de salvar o estado, o servidor chama `VisitNotifier.notify(payload)` uma única vez por combinação de tipo, data, período e horário. Uma remarcação gera um novo aviso. O payload contém `idempotency_key`, `tipo`, `modelo`, `versao`, `data`, `periodo`, `horario`, `nome`, `uso`, `garagem`, `pagamento`, `troca` (`tem_usado`, `modelo`, `ano`, sem valor), e `prazo_compra`. O modelo de linguagem não escolhe nem chama o notificador. Falhas são registradas sem dados pessoais e não alteram a resposta já entregue.
+
+O fechamento é sempre "A equipe da loja vai te chamar aqui no WhatsApp para confirmar.", **sem prazo de resposta**, em qualquer modo. Com `disabled`, o pedido fica só na oportunidade local. Com `local`, também é gerado o evento `visit_request_ready` no log, **sem entrega a uma pessoa**. Antes de prometer qualquer prazo, falta um adaptador real (Syonet, alerta ou painel da loja) com confirmação de entrega.
 
 ### Conhecimento técnico e referências de opção
 

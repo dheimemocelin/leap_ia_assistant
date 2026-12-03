@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import io
 import json
@@ -26,7 +27,7 @@ def wav_bytes(seconds=0.1):
     return output.getvalue()
 
 
-def ogg_bytes():
+def ogg_bytes(*, eos=True):
     def page(body, sequence, flags, granule):
         header = (
             b"OggS\0"
@@ -47,7 +48,7 @@ def ogg_bytes():
 
     head = b"OpusHead" + b"\x01\x01" + struct.pack("<HIhB", 312, 48000, 0, 0)
     # Container-validation fixture only; this is not a recorded or decoded voice.
-    return bytes(page(head, 0, 2, 0) + page(b"synthetic-opus-packet", 1, 4, 48312))
+    return bytes(page(head, 0, 2, 0) + page(b"synthetic-opus-packet", 1, 4 if eos else 0, 48312))
 
 
 def voice(identifier="voice-1"):
@@ -103,6 +104,9 @@ def test_normalized_voice_keeps_no_url_key_or_audio_bytes():
 def test_validate_wav_and_ogg_container_duration_and_integrity():
     assert validate_audio(wav_bytes(), "audio/wav").duration == pytest.approx(0.1)
     assert validate_audio(ogg_bytes(), "audio/ogg; codecs=opus").duration == pytest.approx(1)
+    assert validate_audio(ogg_bytes(eos=False), "audio/ogg").duration == pytest.approx(1)
+    with pytest.raises(AudioError):
+        validate_audio(ogg_bytes(eos=False)[:-1], "audio/ogg")
     damaged = bytearray(ogg_bytes())
     damaged[-1] ^= 1
     with pytest.raises(AudioError):
@@ -126,7 +130,8 @@ def test_invalid_empty_oversize_or_long_audio_is_rejected(content, mime, limits)
         validate_audio(content, mime, **limits)
 
 
-async def test_authenticated_download_uses_only_server_message_id_not_webhook_url():
+@pytest.mark.parametrize("status", [200, 201])
+async def test_authenticated_download_uses_only_server_message_id_not_webhook_url(status):
     def transport(request):
         assert request.headers["apikey"] == "synthetic-key"
         assert (
@@ -137,7 +142,7 @@ async def test_authenticated_download_uses_only_server_message_id_not_webhook_ur
             "convertToMp4": False,
         }
         return httpx.Response(
-            200, json={"base64": base64.b64encode(wav_bytes()).decode(), "mimetype": "audio/wav"}
+            status, json={"base64": base64.b64encode(wav_bytes()).decode(), "mimetype": "audio/wav"}
         )
 
     channel = EvolutionAdapter(
@@ -327,3 +332,88 @@ def test_additive_schema_migration_preserves_old_rows(tmp_path):
     with store.connect() as db:
         row = db.execute("SELECT text,input_type,audio_ref FROM pilot_wa_inbox").fetchone()
         assert tuple(row) == ("synthetic text", "text", "")
+
+
+async def test_audio_turn_uses_voice_and_text_turn_stays_text(inbox, monkeypatch):
+    store, client = inbox
+    monkeypatch.setattr(settings, "evolution_audio_enabled", True)
+
+    recorded = asyncio.Event()
+    spoken_texts = []
+
+    class VoiceChannel(FakeChannel):
+        def __init__(self):
+            super().__init__()
+            self.spoken = []
+
+        async def recording_presence(self, recipient):
+            recorded.set()
+            await asyncio.Future()
+
+        async def send_voice(self, recipient, content):
+            self.spoken.append(content)
+            return "synthetic-voice-id"
+
+    class Synthesizer:
+        async def synthesize(self, text):
+            await asyncio.wait_for(recorded.wait(), 1)
+            spoken_texts.append(text)
+            return b"OggS synthetic test payload"
+
+    channel = VoiceChannel()
+    worker = EvolutionWorker(
+        store, build_test_agent(), channel, stt=FakeSTT(), voice=Synthesizer(), send_enabled=True
+    )
+    path = "/hooks/evolution/test-instance"
+    assert client.post(path, json=voice(), headers=headers()).json() == {"status": "queued"}
+    await worker.once()
+    await worker.once()
+    assert channel.spoken == [b"OggS synthetic test payload"]
+    assert not channel.sent
+    assert "a Lia" in spoken_texts[0]
+
+    assert client.post(path, json=event("Qual meu nome?", "text-voice-mode"), headers=headers()).json() == {
+        "status": "queued"
+    }
+    await worker.once()
+    await worker.once()
+    assert len(channel.spoken) == 1
+    assert "Pessoa Sintetica" in channel.sent[0]
+
+    assert client.post(path, json=voice("second-voice"), headers=headers()).json() == {"status": "queued"}
+    await worker.once()
+    await worker.once()
+    assert len(spoken_texts) == 2
+    assert not spoken_texts[1].startswith("Oi, aqui é a Lia")
+
+
+async def test_evolution_sends_ogg_as_whatsapp_voice_note():
+    raw = b"OggS synthetic test payload"
+
+    def transport(request):
+        assert request.url.path == "/message/sendWhatsAppAudio/test-instance"
+        message = json.loads(request.content)
+        assert message["encoding"] is False
+        assert base64.b64decode(message["audio"]) == raw
+        return httpx.Response(201, json={"key": {"id": "synthetic-voice-id"}})
+
+    channel = EvolutionAdapter(
+        "https://evolution.invalid", "synthetic-key", "test-instance",
+        transport=httpx.MockTransport(transport),
+    )
+    assert await channel.send_voice("550000000000", raw) == "synthetic-voice-id"
+
+
+async def test_evolution_recording_presence_uses_chat_endpoint():
+    def transport(request):
+        assert request.url.path == "/chat/sendPresence/test-instance"
+        assert json.loads(request.content) == {
+            "number": "550000000000", "presence": "recording", "delay": 4000
+        }
+        return httpx.Response(400)
+
+    channel = EvolutionAdapter(
+        "https://evolution.invalid", "synthetic-key", "test-instance",
+        transport=httpx.MockTransport(transport),
+    )
+    await channel.recording_presence("550000000000")

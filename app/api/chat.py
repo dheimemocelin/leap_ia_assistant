@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.agent.claude_code import ClaudeCodeAdapter
 from app.agent.groq import GroqAdapter
 from app.agent.grounding import GroundingPolicy, ReviewedBrandFact, ReviewedFact, ReviewedTextFact
 from app.agent.llm import DisabledLLM, OllamaAdapter
@@ -46,7 +47,10 @@ def build_agent(*, reviewed_catalog=False, test_media=False, orchestration_enabl
             api_key=settings.groq_api_key,
             model=settings.llm_model,
             timeout=settings.llm_timeout_seconds,
+            max_completion_tokens=settings.llm_max_completion_tokens,
         )
+    elif settings.llm_provider == "claude_code":
+        llm = ClaudeCodeAdapter(model=settings.llm_model, timeout=settings.llm_timeout_seconds)
     elif settings.llm_provider == "disabled":
         llm = DisabledLLM()
     else:
@@ -79,6 +83,19 @@ def build_agent(*, reviewed_catalog=False, test_media=False, orchestration_enabl
         knowledge = CatalogKnowledge(
             grounding, LocalE5(settings.lia_knowledge_model_dir), settings.lia_knowledge_cache_path
         )
+    visit_funnel_config = None
+    if settings.lia_visit_funnel_enabled:
+        from app.agent.visit_funnel import FunnelConfig, LocalVisitNotifier, StoreHours
+
+        visit_funnel_config = FunnelConfig(
+            hours=StoreHours.parse(settings.lia_showroom_hours)
+            if settings.lia_showroom_hours
+            else None,
+            timezone=settings.lia_timezone,
+            notifier=LocalVisitNotifier()
+            if settings.lia_visit_notification_mode == "local"
+            else None,
+        )
     return SalesAgent(
         catalog,
         media,
@@ -103,6 +120,8 @@ def build_agent(*, reviewed_catalog=False, test_media=False, orchestration_enabl
         orchestration_enabled=settings.lia_orchestration_enabled
         if orchestration_enabled is None
         else orchestration_enabled,
+        visit_funnel_config=visit_funnel_config,
+        timezone=settings.lia_timezone,
     )
 
 

@@ -101,6 +101,12 @@ def validate_prose(text: str, profile: dict, *, question=False):
     if not text.strip() or not CommercialPolicyEngine().validate_output(text):
         raise CompositionRejected("commercial_policy")
     t = norm(text)
+    if re.search(r"\b(?:idiota|otari[oa]|imbecil|babaca)\b", t):
+        raise CompositionRejected("disrespectful_wording")
+    if question and re.search(
+        r"\b(?:cpf|rg|cnh|documentos?|dados bancarios|dados financeiros)\b", t
+    ):
+        raise CompositionRejected("sensitive_data_request")
     entities = set(re.findall(r"\b(?:b\d{2}|c\d{2}|bev|reev)\b", t))
     allowed = {norm(profile.get("interest_model") or ""), norm(profile.get("powertrain") or "")}
     if not profile.get("interest_model"):

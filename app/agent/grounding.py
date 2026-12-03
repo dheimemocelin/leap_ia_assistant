@@ -162,6 +162,11 @@ class GroundingPolicy:
         if vehicle is None or vehicle.approval_status != "approved":
             return []
         question = norm(question)
+        wireless = bool(re.search(r"\b(?:sem fio|wireless)\b", question))
+        wireless_phone = wireless and bool(re.search(r"celular|telefone|smartphone", question))
+        wireless_battery = wireless and bool(
+            re.search(r"(?:recarg|carreg|bateria).*(?:carro|veiculo|tracao)|bateria", question)
+        ) and not wireless_phone
         topics = {
             "range_km": ["autonomia", "alcance"],
             "battery_kwh": ["bateria", "capacidade da bateria"],
@@ -198,6 +203,17 @@ class GroundingPolicy:
                 else vehicle.specifications.get(f.specification) == f.value
             )
             and f.source_id in active_sources
+            and (
+                not wireless
+                or (
+                    re.search(r"\b(?:sem fio|wireless)\b", norm(f.statement))
+                    and (not wireless_battery or f.specification == "charging")
+                    and (
+                        not wireless_phone
+                        or re.search(r"carreg|recarg", norm(f.statement))
+                    )
+                )
+            )
             and (
                 not isinstance(f, ReviewedTextFact)
                 or any(term in question for term in f.query_terms)

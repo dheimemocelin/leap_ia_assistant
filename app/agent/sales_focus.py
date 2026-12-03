@@ -78,8 +78,15 @@ def showroom_question(text):
 
 def showroom_text(showroom, *, hours=False):
     if hours:
+        readable = showroom.get("hours", "")
+        try:
+            from app.agent.visit_funnel import StoreHours
+
+            readable = StoreHours.parse(readable).describe() if readable else readable
+        except ValueError:
+            pass  # free-text hours from older configurations are shown as written
         return (
-            ("O horário de atendimento é " + showroom["hours"] + ".")
+            ("O horário de atendimento é " + readable + ".")
             if showroom.get("hours")
             else "Ainda não tenho o horário de atendimento confirmado para te passar."
         )

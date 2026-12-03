@@ -3,6 +3,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
+from app.policy.catalog_pricing import is_approved_price_response
 from app.policy.commercial import CommercialPolicyEngine, PolicyDecision
 
 
@@ -32,6 +33,7 @@ class AssistantResponse(BaseModel):
         if isinstance(values, dict) and (
             isinstance(values.get("text"), str)
             and not CommercialPolicyEngine().validate_output(values["text"])
+            and not is_approved_price_response(values)
             or any(
                 not isinstance(item, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", item)
                 for item in [*(values.get("source_ids") or []), *(values.get("media_ids") or [])]

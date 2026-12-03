@@ -29,11 +29,8 @@ async def test_direct_model_interest_delivers_content_or_necessary_powertrain_cl
     agent, model
 ):
     result = await agent.turn("v3", "Queria conhecer o " + model)
-    if model == "B10":
-        assert "elétrica" in result.text and "ultra-híbrida" in result.text
-        assert "prefere ser chamado" not in result.text
-    else:
-        assert result.media_ids and "338" in result.text
+    assert "elétrica" in result.text and "ultra-híbrida" in result.text
+    assert "prefere ser chamado" not in result.text
 
 
 async def test_brand_without_approved_institutional_facts_does_not_invent_origin(agent):
@@ -45,7 +42,7 @@ async def test_brand_without_approved_institutional_facts_does_not_invent_origin
 
 
 async def test_interior_request_is_not_replaced_by_a_discovery_question(agent):
-    response = await agent.turn("v3", "Quero ver o interior do C10")
+    response = await agent.turn("v3", "Quero ver o interior do C10 elétrico")
     assert response.media_ids
     records = {m.id: m for m in agent.media.records}
     assert all(

@@ -612,3 +612,53 @@ async def test_authorized_visit_without_vehicle_still_creates_an_opportunity(tmp
         )
     assert store.handoff_metrics() == {"prepared": 1}
     assert store.conversion_metrics()["opportunities"] == 1
+
+
+async def test_opening_and_name_acknowledgement_are_brief():
+    agent = make_agent()
+    opening = await agent.turn("synthetic-introduction", "Oi")
+    assert "Sou a Lia, atendente da Leapmotor." in opening.text
+    confirmed = await agent.turn("synthetic-introduction", "Pessoa Sintetica")
+    assert "Prazer, Pessoa Sintetica!" in confirmed.text
+    following = await agent.turn("synthetic-introduction", "Quero conhecer o B10")
+    assert "✅" not in following.text and "Sou a Lia" not in following.text
+
+
+async def test_powertrain_comparison_keeps_model_and_uses_mixed_routine():
+    agent = make_agent()
+    conversation = "synthetic-powertrain-comparison"
+
+    comparison = await agent.turn(conversation, "Tô entre o B10 elétrico e o ultra-híbrido")
+    assert "O elétrico usa só bateria" in comparison.text
+    assert "motor a combustão para estender a autonomia" in comparison.text
+    assert comparison.source_ids
+
+    routine = await agent.turn(conversation, "Rodo muito no dia a dia, mas na sexta pego estrada")
+    assert "cidade e também pega estrada" in routine.text
+    assert "recarga" in routine.text
+    profile = agent.sessions[("local", conversation)]["lead_profile"]
+    assert profile["interest_model"] == "B10"
+    assert set(profile["use_contexts"]) == {"urbano", "viagens"}
+    assert profile["powertrain"] is None
+
+    charge = await agent.turn(conversation, "No meu prédio a tomada fica longe da vaga")
+    assert "longe da sua vaga" in charge.text
+    assert "B10" in charge.text
+    assert "no trabalho?" in charge.text
+
+
+@pytest.mark.parametrize(
+    ("local_hour", "expected"),
+    [(4, "Boa noite"), (5, "Bom dia"), (11, "Bom dia"), (12, "Boa tarde"),
+     (17, "Boa tarde"), (18, "Boa noite")],
+)
+async def test_timed_greeting_uses_the_showroom_clock(local_hour, expected):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    agent = make_agent()
+    moment = datetime(2026, 12, 3, local_hour, tzinfo=ZoneInfo("America/Porto_Velho"))
+    agent.clock = moment.timestamp
+    response = await agent.turn("synthetic-timed-greeting", "boa tarde")
+    assert response.text.startswith(f"{expected}! Sou a Lia, atendente da Leapmotor.")
+    assert response.text.endswith("Como posso te chamar?")

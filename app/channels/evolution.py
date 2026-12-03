@@ -13,6 +13,8 @@ import httpx
 from app.channels.audio import AudioError
 from app.domain.response import AssistantResponse
 
+REACTION_EMOJIS = frozenset({"✅", "🚙", "⚡", "🔋"})
+
 
 @dataclass(frozen=True)
 class IncomingMessage:
@@ -21,6 +23,7 @@ class IncomingMessage:
     text: str
     input_type: str = "text"
     audio: dict | None = None
+    reaction_jid: str = ""
 
 
 def parse_message(payload: dict, instance: str) -> IncomingMessage | None:
@@ -36,7 +39,8 @@ def parse_message(payload: dict, instance: str) -> IncomingMessage | None:
     if not isinstance(key, dict) or key.get("fromMe") is not False:
         return None
     # Prefer the phone alias when Baileys supplies an @lid primary identifier.
-    jid = key.get("remoteJid", "")
+    original_jid = key.get("remoteJid", "")
+    jid = original_jid
     if isinstance(jid, str) and jid.endswith("@lid"):
         jid = key.get("remoteJidAlt", "")
     if not isinstance(jid, str) or not re.fullmatch(r"[0-9]{8,15}@s\.whatsapp\.net", jid):
@@ -85,7 +89,12 @@ def parse_message(payload: dict, instance: str) -> IncomingMessage | None:
         or not 1 <= len(text.strip()) <= 4000
     ):
         return None
-    return IncomingMessage(identifier, jid.split("@")[0], text.strip())
+    reaction_jid = (
+        original_jid
+        if re.fullmatch(r"[0-9]{8,20}@(s\.whatsapp\.net|lid)", original_jid)
+        else ""
+    )
+    return IncomingMessage(identifier, jid.split("@")[0], text.strip(), reaction_jid=reaction_jid)
 
 
 def private_id(secret: str, value: str) -> str:
@@ -166,6 +175,40 @@ class EvolutionAdapter:
             payload["delay"] = self.typing_delay_ms
         return await self._post("sendText", json=payload)
 
+    async def recording_presence(self, recipient):
+        """Refresh the recording indicator until the delivery worker cancels it."""
+        if not re.fullmatch(r"[0-9]{8,15}", recipient):
+            return
+        try:
+            async with httpx.AsyncClient(
+                transport=self.transport, timeout=min(self.timeout, 8),
+                follow_redirects=False, trust_env=False,
+            ) as client:
+                for _ in range(9):
+                    result = await client.post(
+                        f"{self.url}/chat/sendPresence/{quote(self.instance, safe='')}",
+                        headers={"apikey": self.key},
+                        json={"number": recipient, "presence": "recording", "delay": 4000},
+                    )
+                    if not result.is_success:
+                        return
+                    await asyncio.sleep(0.1)
+        except httpx.HTTPError:
+            return
+
+    async def send_voice(self, recipient, content: bytes):
+        if not re.fullmatch(r"[0-9]{8,15}", recipient):
+            raise ValueError("Invalid recipient")
+        if not content.startswith(b"OggS") or len(content) > 1_000_000:
+            raise ValueError("Invalid outgoing voice message")
+        return await self._post(
+            "sendWhatsAppAudio",
+            json={
+                "number": recipient, "audio": base64.b64encode(content).decode(),
+                "encoding": False, "delay": self.typing_delay_ms,
+            },
+        )
+
     async def send_image(self, recipient, content: bytes):
         if not re.fullmatch(r"[0-9]{8,15}", recipient):
             raise ValueError("Invalid recipient")
@@ -173,6 +216,21 @@ class EvolutionAdapter:
             "sendMedia",
             data={"number": recipient, "mediatype": "image", "mimetype": "image/jpeg"},
             files={"file": ("vehicle.jpeg", content, "image/jpeg")},
+        )
+
+    async def send_reaction(self, jid: str, message_id: str, emoji: str):
+        if (
+            not re.fullmatch(r"[0-9]{8,20}@(s\.whatsapp\.net|lid)", jid)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", message_id)
+            or emoji not in REACTION_EMOJIS
+        ):
+            raise ValueError("Invalid reaction")
+        return await self._post(
+            "sendReaction",
+            json={
+                "key": {"remoteJid": jid, "id": message_id, "fromMe": False},
+                "reaction": emoji,
+            },
         )
 
     async def download_audio(self, reference, *, max_bytes):
@@ -194,7 +252,7 @@ class EvolutionAdapter:
                     json={"message": {"key": {"id": identifier}}, "convertToMp4": False},
                 ) as response,
             ):
-                if response.status_code != 200:
+                if response.status_code not in (200, 201):
                     raise AudioError("media_unavailable")
                 body = bytearray()
                 async for chunk in response.aiter_bytes():

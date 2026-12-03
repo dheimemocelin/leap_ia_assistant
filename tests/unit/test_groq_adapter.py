@@ -15,6 +15,7 @@ async def test_groq_tool_call_protocol_usage_and_no_network():
         assert body["model"] == "synthetic-model" and body["stream"] is False
         assert body["tools"][0]["function"]["name"] == "list_vehicles"
         assert body["parallel_tool_calls"] is False
+        assert body["max_completion_tokens"] == 1024
         assert request.headers["authorization"] == "Bearer synthetic-key"
         return httpx.Response(
             200,
@@ -42,6 +43,7 @@ async def test_groq_tool_call_protocol_usage_and_no_network():
     adapter = GroqAdapter(
         api_key=SecretStr("synthetic-key"),
         model="synthetic-model",
+        max_completion_tokens=1024,
         transport=httpx.MockTransport(handler),
     )
     result = await adapter.complete(

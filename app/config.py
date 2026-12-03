@@ -9,16 +9,21 @@ class Settings(BaseSettings):
     evolution_enabled: bool = False
     evolution_send_enabled: bool = False
     evolution_typing_delay_ms: int = Field(default=0, ge=0, le=2000)
+    evolution_reactions_enabled: bool = False
     evolution_url: str = "http://127.0.0.1:8081"
     evolution_instance: str = "leap-pilot"
     evolution_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     evolution_webhook_secret: SecretStr = Field(default=SecretStr(""), repr=False)
     evolution_identity_key: SecretStr = Field(default=SecretStr(""), repr=False)
     evolution_allowed_numbers: str = ""
+    evolution_voice_reply_enabled: bool = False
+    evolution_kokoro_directory: str = ""
     evolution_audio_enabled: bool = False
     audio_max_bytes: int = Field(default=2_000_000, gt=0, le=5_000_000)
     audio_max_seconds: int = Field(default=120, gt=0, le=300)
     stt_provider: str = "disabled"
+    stt_whisper_binary: str = ""
+    stt_whisper_model_path: str = ""
     stt_model: str = "whisper-large-v3-turbo"
     stt_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     stt_timeout_seconds: float = Field(default=30, gt=0, le=60)
@@ -39,6 +44,9 @@ class Settings(BaseSettings):
     lia_showroom_location: str = ""
     lia_showroom_landmarks: str = ""
     lia_showroom_hours: str = ""
+    lia_visit_funnel_enabled: bool = False
+    lia_timezone: str = "America/Porto_Velho"
+    lia_visit_notification_mode: Literal["disabled", "local"] = "disabled"
     lia_knowledge_enabled: bool = False
     lia_knowledge_model_dir: str = ".local/knowledge-models/e5-small"
     lia_knowledge_cache_path: str = ".local/knowledge-runtime.sqlite3"
@@ -46,6 +54,7 @@ class Settings(BaseSettings):
     llm_model: str = ""
     llm_base_url: str = "http://127.0.0.1:11434"
     llm_timeout_seconds: float = 15
+    llm_max_completion_tokens: int = Field(default=512, ge=128, le=4096)
     llm_input_usd_per_million: float | None = Field(default=None, ge=0)
     llm_output_usd_per_million: float | None = Field(default=None, ge=0)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

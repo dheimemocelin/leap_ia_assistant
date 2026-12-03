@@ -15,7 +15,8 @@ class CommercialPolicyEngine:
         r"\b(pre[cç]o|valor|parcela(?:s)?|taxa(?:s)?|desconto(?:s)?|promo(?:ç|c)[aã]o|"
         r"condi[cç][aã]o(?:es)? de pagamento|financiamento|entrada|juros|"
         r"(?:avaliar (?:meu )?|avalia[cç][aã]o (?:do )?)usado|"
-        r"quanto custa|quanto fica|por quanto)\b",
+        r"quanto custa|quanto fica|por quanto)\b|"
+        r"\bquanto (?:t[aá]|est[aá])(?: (?:o|a) (?:carro|b10|c10))?[.!?\s]*$",
         re.IGNORECASE,
     )
     CLOSING = re.compile(
