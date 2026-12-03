@@ -48,12 +48,12 @@ async def test_fusca_laughter_fusca_does_not_become_a_wrong_sales_opportunity_or
     assert any(v in answer.text for v in ["B10", "C10"])
 
 
-async def test_friendly_wording_can_acknowledge_the_mentioned_classic_and_brand():
+async def test_outside_catalog_redirects_cordially_without_discussing_other_model():
     a = make_agent()
     a.llm = BanterModel()
     answer = await a.turn("s", "Fusca")
-    assert "Fusca" in answer.text and "B10" in answer.text
-    assert a.sessions[("local", "s")]["composition"]["origin"] == "llm"
+    assert "Fusca" not in answer.text and "B10" in answer.text
+    assert a.sessions[("local", "s")]["composition"]["origin"] == "deterministic"
 
 
 async def test_moon_joke_stays_conversational_without_technical_query():
@@ -109,9 +109,9 @@ async def test_quoted_outside_model_can_be_acknowledged_without_becoming_catalog
         "Corolla, uma referência que você trouxe! Posso te apresentar o B10 e o C10 da Leapmotor."
     )
     answer = await a.turn("s", "Estou pensando num Corolla")
-    assert "Corolla" in answer.text and "B10" in answer.text
+    assert "Corolla" not in answer.text and "B10" in answer.text
     state = a.sessions[("local", "s")]
-    assert state["composition"]["origin"] == "llm"
+    assert state["composition"]["origin"] == "deterministic"
     assert not state["lead_profile"]["buying_intent"] and not state["tool_events"]
     assert not answer.source_ids
 

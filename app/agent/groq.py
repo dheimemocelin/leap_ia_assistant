@@ -22,6 +22,7 @@ class GroqAdapter:
         api_key: SecretStr,
         model: str,
         timeout: float = 15,
+        max_completion_tokens: int = 512,
         transport: httpx.AsyncBaseTransport | None = None,
     ):
         if not api_key.get_secret_value():
@@ -30,6 +31,7 @@ class GroqAdapter:
             raise ValueError("Invalid LLM model identifier")
         self._api_key = api_key
         self.model, self.timeout, self.transport = model, timeout, transport
+        self.max_completion_tokens = max_completion_tokens
         self.metrics = deque(maxlen=32)
 
     async def complete(self, messages, tools):
@@ -47,7 +49,7 @@ class GroqAdapter:
                 "messages": messages,
                 "stream": False,
                 "temperature": 0,
-                "max_completion_tokens": 512,
+                "max_completion_tokens": self.max_completion_tokens,
             }
             if tools:
                 body.update(tools=tools, tool_choice="auto", parallel_tool_calls=False)

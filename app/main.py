@@ -13,6 +13,8 @@ from app.api.web_chat import router as web_router
 from app.channels.audio import GroqSpeechToText
 from app.channels.evolution import EvolutionAdapter
 from app.channels.evolution_worker import EvolutionWorker
+from app.channels.kokoro_voice import LocalKokoroVoice
+from app.channels.whisper_local import LocalWhisperSpeechToText
 from app.config import settings
 
 
@@ -33,25 +35,38 @@ async def lifespan(app):
             settings.evolution_instance,
             typing_delay_ms=settings.evolution_typing_delay_ms,
         )
+        stt = None
+        if settings.evolution_audio_enabled:
+            if settings.stt_provider == "groq":
+                stt = GroqSpeechToText(
+                    settings.stt_api_key.get_secret_value(),
+                    settings.stt_model,
+                    timeout=settings.stt_timeout_seconds,
+                )
+            elif settings.stt_provider == "whisper_local":
+                stt = LocalWhisperSpeechToText(
+                    settings.stt_whisper_binary,
+                    settings.stt_whisper_model_path,
+                    timeout=settings.stt_timeout_seconds,
+                )
+            else:
+                raise RuntimeError("Audio enabled without a configured STT provider")
         worker = EvolutionWorker(
             storage,
             agent,
             adapter,
             send_enabled=settings.evolution_send_enabled,
-            stt=GroqSpeechToText(
-                settings.stt_api_key.get_secret_value(),
-                settings.stt_model,
-                timeout=settings.stt_timeout_seconds,
-            )
-            if settings.evolution_audio_enabled and settings.stt_provider == "groq"
+            stt=stt,
+            voice=LocalKokoroVoice(settings.evolution_kokoro_directory)
+            if settings.evolution_voice_reply_enabled and stt is not None
             else None,
             audio_max_bytes=settings.audio_max_bytes,
             audio_max_seconds=settings.audio_max_seconds,
             stt_timeout=settings.stt_timeout_seconds,
-            stt_hourly_usd=settings.stt_usd_per_audio_hour,
+            stt_hourly_usd=settings.stt_usd_per_audio_hour
+            if settings.stt_provider == "groq"
+            else None,
         )
-        if settings.evolution_audio_enabled and worker.stt is None:
-            raise RuntimeError("Audio enabled without a configured STT provider")
         app.state.evolution_worker = worker
         task = asyncio.create_task(worker.run())
     try:

@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from app.domain.lead_summary import lead_summary
+
 
 class PilotStore:
     def __init__(self, path: str):
@@ -121,12 +123,23 @@ class PilotStore:
             "use_contexts",
             "needs",
             "objections",
+            "open_questions",
             "daily_distance_km",
             "trip_distance_km",
             "visit_interest",
             "visit_preference",
             "visit_booking_status",
+            "visit_date",
+            "visit_period",
+            "visit_time",
             "trade_in_interest",
+            "trade_in_model",
+            "trade_in_year",
+            "payment_method",
+            "passengers",
+            "city",
+            "next_step",
+            "prefers_chat",
             "purchase_timeline",
             "buying_intent",
             "signals",
@@ -135,10 +148,14 @@ class PilotStore:
             "commercial_stage",
             "next_action",
             "charging_access",
+            "has_garage",
             "consent",
         ]
         payload = {key: profile.get(key) for key in fields}
         payload["status"] = "local_only"
+        structured_summary = lead_summary(profile)
+        if structured_summary:
+            payload["lead_summary"] = structured_summary
         summary = profile.get("handoff_summary")
         if (
             profile.get("consent") == "granted"
@@ -175,6 +192,7 @@ class PilotStore:
                         needs=[],
                         usage=None,
                         summary="Consentimento revogado.",
+                        qualification=None,
                         external_id=None,
                         consent="revoked",
                     )
@@ -221,7 +239,7 @@ class PilotStore:
                         "INSERT INTO pilot_sessions(id,owner,payload) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
                         (session["id"], owner, json.dumps(session)),
                     )
-            if profile.get("vehicle_id") or {
+            if structured_summary or profile.get("vehicle_id") or {
                 "human_contact_requested",
                 "handoff_offer_accepted",
             }.intersection(profile.get("signals", [])):

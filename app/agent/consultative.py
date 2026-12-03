@@ -36,17 +36,37 @@ class LeadProfile(BaseModel):
     daily_distance_km: int | None = None
     trip_distance_km: int | None = None
     charging_access: Literal["home", "work", "none"] | None = None
+    has_garage: bool | None = None
     contact_reason: str | None = None
     commercial_stage: str = "discovery"
     needs: list[str] = Field(default_factory=list)
     objections: list[str] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)
     knows_brand: bool = False
     visit_interest: bool | None = None
     visit_preference: str | None = None
     visit_booking_status: Literal[
         "not_requested", "preference_recorded", "confirmation_required"
     ] = "not_requested"
+    # Structured visit slot and invite counters, owned by app.agent.visit_funnel.
+    visit_date: str | None = None
+    visit_period: Literal["manhã", "tarde", "noite"] | None = None
+    visit_time: str | None = None
+    visit_suggested_period: Literal["manhã", "tarde", "noite"] | None = None
+    visit_invites: int = 0
+    visit_refusals: int = 0
+    visit_reinvited: bool = False
+    visit_invite_kind: Literal["visita", "test drive"] | None = None
+    visit_closed_key: str | None = None
+    funnel_turn: int = 0
+    last_invite_turn: int | None = None
     trade_in_interest: bool | None = None
+    trade_in_model: str | None = None
+    trade_in_year: int | None = None
+    payment_method: Literal["à vista", "financiamento", "consórcio"] | None = None
+    passengers: int | None = Field(default=None, ge=1, le=20)
+    city: str | None = None
+    next_step: Literal["visita", "test drive", "contato"] | None = None
     purchase_timeline: str | None = None
     buying_intent: bool = False
     signals: list[str] = Field(default_factory=list)
@@ -66,6 +86,7 @@ class LeadProfile(BaseModel):
     qualification_reasons: list[str] = Field(default_factory=list)
     handoff_summary: dict | None = None
     handoff_offer_pending: bool = False
+    prefers_chat: bool = False
     handoff_offer_made: bool = False
 
 
@@ -134,10 +155,6 @@ def offer_contact(profile: LeadProfile):
 def collect_contact(profile: LeadProfile):
     if profile.consent == "granted" and not profile.contact_name and profile.display_name:
         profile.contact_name = profile.display_name
-    if not profile.contact_name:
-        profile.pending_question = "name"
-        profile.next_action = "collect_name"
-        return response("Como você gostaria que eu registrasse seu nome?", handoff=True)
     if not profile.contact_phone:
         profile.pending_question = "phone"
         profile.next_action = "collect_phone"
@@ -239,7 +256,7 @@ def observe(profile: LeadProfile, text: str, *, channel_phone: str | None = None
             profile.pending_question = None
             if not trailing_request:
                 return response(
-                    f"Prazer, {candidate}. "
+                    f"Prazer, {candidate}! "
                     + (
                         "Podemos continuar explorando o carro por aqui."
                         if profile.interest_model
@@ -378,6 +395,7 @@ def observe(profile: LeadProfile, text: str, *, channel_phone: str | None = None
         profile.visit_interest = False
         profile.pending_question = None
     if explicit_contact:
+        profile.next_step = profile.next_step or "contato"
         if "human_contact_requested" not in profile.signals:
             profile.signals.append("human_contact_requested")
         return offer_contact(profile), False
@@ -385,6 +403,10 @@ def observe(profile: LeadProfile, text: str, *, channel_phone: str | None = None
         r"conhecer.*(?:presencial|pessoalmente)|ver.*pessoalmente|quero visitar|test[ -]?drive", t
     ) and not t.startswith("nao"):
         profile.visit_interest = True
+        if re.search(r"test[ -]?drive", t):
+            profile.next_step = "test drive"
+        elif not profile.next_step:
+            profile.next_step = "visita"
         if "visit_requested" not in profile.signals:
             profile.signals.append("visit_requested")
         classify(profile)

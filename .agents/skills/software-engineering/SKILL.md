@@ -1,21 +1,69 @@
 ---
 name: software-engineering
-description: Design, implement, debug, review, or test applications, backends, APIs, CLIs, and integrations. Use for software architecture, domain modeling, code changes, and reliability work.
+description: Software architecture, implementation, bug fixing, refactoring, testing and preserving existing contracts. Use when the user asks to fix a bug, add a feature, change an endpoint, refactor a module, write tests, investigate an error or stack trace, or decide a technical design for application code, backends, APIs, CLIs and integrations. Not for metric reconciliation (data-engineering), model or prompt behavior (ai-engineering), visual design (ui-ux-design) or commit, PR and release work (git-quality); combine with those skills when a task genuinely spans them.
 ---
 
-# software-engineering
+# Software engineering
 
+Turn a code request into the smallest correct change, proven by checks that actually ran.
 
-## Workflow (Matt Pocock-inspired, adapted)
-- Model the domain: ubiquitous language, entities, state transitions, invariant checks and persistence boundaries.
-- Convert the goal into observable acceptance criteria. For large tasks split into tickets ordered by value and dependencies.
-- Select the simplest compatible architecture: cohesive modules, explicit contracts, typed boundaries, dependency direction and low coupling.
-- Apply test-first for domain invariants, bug reproduction and risky paths; avoid forcing TDD on trivial formatting.
-- Diagnose bugs with reproduction -> evidence -> hypotheses -> targeted fix -> regression test. Do not shotgun-change files.
-- Implement a thin end-to-end slice before multiplying modules. Keep migrations reversible where feasible.
-- Review two axes: requirements/behavior and code health. Consider reliability, accessibility, security, profiling and maintainability.
-- For APIs, check versioning, validation, authorization, idempotency, timeouts, pagination and error surfaces as applicable.
-- Refactor in separate small commits when possible. Avoid blanket rewrites, 'future proofing' without evidence and overengineering.
+## 0. Learn the project before touching it
 
-## Evidence
-Tests, lint, typecheck, build, contract/integration checks appropriate to the stack; note any not executed.
+Read existing project instructions, then the README, dependency/build manifests, CI configuration and lint/format settings. From them, record:
+
+- the test, lint, typecheck and build commands (use these; never invent new ones);
+- language version, frameworks and the folder layout for code and tests;
+- naming, error-handling and logging conventions shown by neighbouring code.
+
+Project rules override this skill whenever they conflict.
+
+**Ambiguity:** when an unanswered question would change the design, scope or acceptance criteria, first read the available evidence. Then ask one question at a time and pick the next one from the previous answer. Use the native question tool if there is one, otherwise ask in conversation. Offer likely options with a recommendation, and keep free answers possible. For longer discovery, keep the decisions and open questions in a local notes file so work can resume. Do not interview for simple or clearly specified tasks. State a cheap, reversible assumption instead.
+
+## 1. Pick the workflow
+
+| Request | Do this |
+|---|---|
+| **Bug** | Reproduce → write a failing test or exact repro command → find the cause → fix narrowly → show the test now passes → run the related suite. If the cause is not clear after one pass, follow [systematic debugging](references/debugging.md). |
+| **Small, low-risk change** (no public contract or data affected; bugs use the Bug row) | Make it, run the nearest relevant check plus checks for affected callers, report briefly. No plan or acceptance list needed. |
+| **Feature** | Write 2–5 acceptance examples (input → expected result, including one edge and one error case) → implement one end-to-end slice → cover the examples with tests. When the behavior can be stated up front, write the tests first. |
+| **Refactor** | Confirm existing tests cover the behavior (add characterization tests if not) → change in small steps → tests stay green after each step. Behavior must not change. For public interfaces, use expand → migrate → contract; see [testing and safe refactoring](references/testing.md). |
+| **Design question** | Read [design review](references/design-review.md) and answer with options, trade-offs and a recommendation. No code unless asked. |
+| **Review only** | Report findings (format in section 4). Do not edit files unless asked. For an independent review of a diff or PR, git-quality applies when installed. |
+
+## 2. Investigate with evidence
+
+- Search for the symbol, then read its implementation, **callers** and **tests** before editing. A change without reading callers is a guess.
+- Separate what you observed (error text, failing output, line numbers) from hypotheses. Confirm or kill each hypothesis with one focused check.
+- Ask the user only when the answer changes the implementation (e.g. two valid business rules). Otherwise choose the conservative option and state it.
+
+## 3. Build rules
+
+- Follow the existing architecture and patterns; copy the style of the nearest similar code.
+- **Modularity:** each module has one reason to change. Keep I/O at the edges and logic pure where practical, and pass dependencies in, so the code can be tested without its surroundings. Split a module only when the split removes a real coupling, not for symmetry.
+- **Contracts:** before changing a public function, endpoint, schema, event or configuration key, find every consumer and keep them working or migrate them in the same change.
+- **Decisions:** for a choice with lasting cost (a new dependency, data model, protocol or pattern), state the options considered, the trade-off and why this one, in the PR or the project's decision log.
+- Validate input at boundaries; make types and contracts explicit at public interfaces using the project's language and conventions.
+- APIs: check validation, authorization on the server, error format, idempotency for retried writes, timeouts, pagination and backwards compatibility.
+- Migrations: reversible when possible; never drop or rewrite data without explicit approval.
+- No new dependency, framework or abstraction unless the task needs it; say why when you add one.
+- **Secrets and personal data:** never hardcode credentials, tokens or connection strings — read them from environment variables or the project's secret store, and use placeholders like `<API_KEY>` in examples. Never put real personal data (names with documents, emails, phone numbers, salaries, health data) in code, fixtures, logs or test names; use synthetic data. If a secret appears in the code or chat, do not repeat it; tell the user to rotate it.
+
+## 4. Review and deliver
+
+Before finishing: choose the test level per [testing](references/testing.md) when tests are missing, run the project's tests for changed code, plus lint/typecheck if configured; re-read your diff for leftovers (debug prints, commented code, unrelated edits). A regression test must fail without the fix.
+
+For architecture, public contract, dependency or security changes, read [Architecture and regression review](references/design-review.md).
+
+Finish with this format (in the user's language). For a bug fix, **Result** names the cause and **Checks run** shows the regression test failing before and passing after. For a small change, **Result** and **Checks run** are enough:
+
+```
+**Result:** what changed and why (1–3 lines)
+**Files:** path — one-line purpose each
+**Checks run:** exact command → result (passed / failed / skipped, counts)
+**Not verified:** what was not run and why
+**Next step:** only if there is a real one
+```
+
+Findings format for reviews: `[severity] file:line — problem → impact → suggested fix`. Severity is `critical`, `high`, `medium` or `low`; style notes are labelled `nit`. No findings is a valid result.
+
+Never report a check as passed if it was not run, was skipped, timed out or its output was truncated.

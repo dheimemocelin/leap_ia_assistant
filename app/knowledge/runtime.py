@@ -46,11 +46,13 @@ class CatalogKnowledge:
     def retrieve(self, vehicle_id, question):
         if not allowed_question(question):
             return []
+        if re.search(r"\b(?:sem fio|wireless)\b", question.casefold()):
+            return self.grounding.for_vehicle(vehicle_id, question)[:2]
         facts = self.active_facts(vehicle_id)
         if not facts:
             return []
         # Related charging data must not be presented as proof of an optional feature.
-        required = re.findall(r"programad\w*|agend\w*|sem fio|wireless", question.casefold())
+        required = re.findall(r"programad\w*|agend\w*", question.casefold())
         if required:
             facts = [
                 f for f in facts if any(term[:6] in f["statement"].casefold() for term in required)

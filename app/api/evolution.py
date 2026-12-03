@@ -77,6 +77,9 @@ async def inbound(instance: str, request: Request, x_webhook_secret: str = Heade
             message.text,
             message.input_type,
             message.audio,
+            [message.reaction_jid, message.message_id]
+            if settings.evolution_reactions_enabled and message.reaction_jid
+            else None,
         )
     except ValueError:
         raise HTTPException(429, "Pilot message limit reached") from None

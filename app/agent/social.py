@@ -43,7 +43,9 @@ def playful_signal(text):
     compact = re.sub(r"\s+", "", t)
     if re.fullmatch(r"k{2,}|(?:ha){2,}|(?:rs){2,}|[😂🤣😄]+", compact):
         return "banter", ""
-    if re.search(r"\b(?:lua|marte|voar)\b", t) and re.search(r"carro|veiculo|b10|c10", t):
+    if re.search(r"\b(?:lua|marte|voar|agua|nadar|boia)\b", t) and re.search(
+        r"carro|veiculo|b10|c10|\b(?:ele|ela|esse|essa)\b", t
+    ):
         return "banter", ""
     match = re.search(r"\b(fusca|opala|kombi|uno)\b", t)
     if match and not re.search(r"\bb10\b|\bc10\b|troca|usado|avaliacao", t):

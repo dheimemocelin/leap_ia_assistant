@@ -1,5 +1,15 @@
 # Engineering OS — instalação e evidências
 
+## Atualização em 02/12/2026
+
+As sete skills e os três contratos Codex correspondem à tag [v2.4.0](https://github.com/dheimemocelin/skill/releases/tag/v2.4.0), commit `65716ed75df79bad0e2264a2e455a41451743096`. A comparação com a `main` em `38a69c1` apresentou os mesmos arquivos de skills, contratos, adapters, scripts e templates.
+
+O [AGENTS.md](../AGENTS.md) define a responsabilidade por etapa no LEAP, desde escopo e planejamento até implementação, avaliação, revisão e entrega. A atualização inclui as referências das skills. Os testes e ferramentas do Engineering OS foram usados no checkout temporário da origem.
+
+Os sete diretórios locais passaram no `quick_validate.py` e foram comparados com a tag. Os três contratos locais foram comparados com a geração oficial. No checkout da tag, `scripts/validate_skills.py` passou e a suíte `python3 -m unittest discover -s tests -q` passou com 129 testes. A seleção automática de skills e a execução de agentes no T3 não foram verificadas nesta atualização. O serviço do piloto WhatsApp foi conferido inativo e com inicialização automática desabilitada.
+
+## Instalação inicial
+
 Verificado em 2026-10-29. Origem: https://github.com/dheimemocelin/skill, SHA `708706abe5add6a5bea1d51087ef343675843da4` (HEAD remoto confirmado). Codex CLI `0.165.0`; Python `3.12.3`.
 
 Antes: não existiam `.agents/skills`, `.codex/agents` ou `AGENTS.md` no projeto. Não encontrada instalação global das sete skills em `~/.agents/skills` ou `~/.codex/skills`; existem skills de sistema/plugins do executor. Configuração e credenciais globais não foram alteradas.

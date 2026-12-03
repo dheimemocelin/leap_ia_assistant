@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
 from pathlib import Path
 
@@ -50,6 +51,7 @@ class EvolutionWorker:
         *,
         send_enabled=False,
         stt=None,
+        voice=None,
         audio_max_bytes=2_000_000,
         audio_max_seconds=120,
         stt_timeout=30,
@@ -60,6 +62,7 @@ class EvolutionWorker:
         self.send_enabled = send_enabled
         self.stop = asyncio.Event()
         self.stt = stt
+        self.voice = voice
         self.audio_max_bytes, self.audio_max_seconds = audio_max_bytes, audio_max_seconds
         self.stt_timeout, self.stt_hourly_usd = stt_timeout, stt_hourly_usd
 
@@ -160,6 +163,12 @@ class EvolutionWorker:
                 thread = await asyncio.to_thread(
                     self.store.open_thread, event["person"], "whatsapp:" + event["instance"]
                 )
+                previous_profile = {}
+                if event.get("reaction_ref"):
+                    previous = await asyncio.to_thread(
+                        self.store.load_state, thread["owner"], thread["conversation_id"]
+                    )
+                    previous_profile = previous.get("lead_profile") or {}
                 answer = await self.agent.turn(
                     thread["conversation_id"],
                     event["text"],
@@ -197,23 +206,73 @@ class EvolutionWorker:
                     }
                 )
                 await asyncio.to_thread(self.store.record_metrics, identifier, metrics)
+                reaction = None
+                profile = state["lead_profile"]
+                if event.get("reaction_ref") and not answer.handoff_required:
+                    new_name = profile.get("display_name") and (
+                        profile["display_name"] != previous_profile.get("display_name")
+                    )
+                    new_vehicle = profile.get("vehicle_id") and (
+                        profile["vehicle_id"] != previous_profile.get("vehicle_id")
+                    )
+                    if new_name or new_vehicle:
+                        reaction = {"BEV": "⚡", "REEV": "🔋"}.get(
+                            profile.get("powertrain"), "🚙" if profile.get("interest_model") else "✅"
+                        )
                 await asyncio.to_thread(
-                    self.store.response_ready, identifier, answer.model_dump(mode="json")
+                    self.store.response_ready,
+                    identifier, answer.model_dump(mode="json"), reaction,
+                    voice=self.voice is not None and metrics["input_type"] == "audio",
                 )
                 return True
             if not self.send_enabled:
                 await asyncio.to_thread(self.store.finish, identifier, "dry_run")
                 return True
             while part := await asyncio.to_thread(self.store.claim_part, identifier):
-                if part["kind"] == "text":
-                    answer = AssistantResponse(
-                        text=part["content"], confidence="insufficient_evidence"
-                    )
-                    provider_id = await self.adapter.send_text(event["recipient"], answer)
+                delivered_kind = None
+                if part["kind"] in {"text", "voice"}:
+                    if event.get("response"):
+                        stored = json.loads(event["response"])
+                        if stored["text"] != part["content"]:
+                            raise ValueError("Stored response differs from outbox")
+                        answer = AssistantResponse.model_validate(stored)
+                    else:
+                        answer = AssistantResponse(
+                            text=part["content"], confidence="insufficient_evidence"
+                        )
+                    speech = None
+                    if part["kind"] == "voice" and self.voice is not None:
+                        recording = asyncio.create_task(
+                            self.adapter.recording_presence(event["recipient"])
+                        )
+                        try:
+                            spoken = answer.text
+                            first_voice = not await asyncio.to_thread(
+                                self.store.has_sent_voice, event["person"], event["instance"]
+                            )
+                            if first_voice and not re.search(r"(?:sou|aqui e) a lia\b", norm(spoken)):
+                                spoken = "Oi, aqui é a Lia, da Leapmotor. " + spoken
+                            speech = await self.voice.synthesize(spoken)
+                        except Exception:  # noqa: BLE001 - text fallback before any send attempt
+                            logging.getLogger(__name__).warning("whatsapp_voice_synthesis_failed")
+                        finally:
+                            recording.cancel()
+                            await asyncio.gather(recording, return_exceptions=True)
+                    if speech is None:
+                        delivered_kind = "text"
+                        provider_id = await self.adapter.send_text(event["recipient"], answer)
+                    else:
+                        provider_id = await self.adapter.send_voice(event["recipient"], speech)
+                elif part["kind"] == "reaction":
+                    jid, message_id = json.loads(event["reaction_ref"])
+                    provider_id = await self.adapter.send_reaction(jid, message_id, part["content"])
                 else:
                     image = await asyncio.to_thread(approved_image, self.agent, part["content"])
                     provider_id = await self.adapter.send_image(event["recipient"], image)
-                await asyncio.to_thread(self.store.part_done, identifier, part["part"], provider_id)
+                await asyncio.to_thread(
+                    self.store.part_done, identifier, part["part"], provider_id,
+                    delivered_kind=delivered_kind,
+                )
                 if part["kind"] == "image" and getattr(
                     self.agent, "conversation_v2_enabled", False
                 ):

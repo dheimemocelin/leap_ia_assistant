@@ -91,7 +91,7 @@ Versão real inspecionada: Evolution API **2.3.7**, incluindo `getBase64FromMedi
 - A Evolution devolve base64; o backend limita a resposta e decodifica em memória. Isso é transporte exigido por esse endpoint, não envio de áudio/base64 ao LLM conversacional.
 - Suporte inicial: **Ogg/Opus** (container, páginas, CRC, sequência, duração por granule) e **WAV PCM** (formato, frames, duração). AAC, MP4, MP3 e outros formatos são recusados de forma útil nesta versão. Não foi instalado FFmpeg.
 - Limites padrão: **2 MB, 120 segundos, STT 30 segundos**, um worker. Há 40 eventos por contato/dia, compartilhados com texto. Não há orçamento global para todos os remetentes.
-- Ogg não passa por decodificação Opus completa local; testes reais com arquivos de voz são obrigatórios antes da ativação. O provedor pode recusar arquivos que passaram na inspeção de container.
+- O container Ogg é validado antes da transcrição. Com Whisper local, FFmpeg decodifica o Opus e produz PCM mono de 16 kHz para o transcritor.
 - STT Groq: upload binário multipart, `language=pt`, `verbose_json`, sem ferramentas e sem retry automático. Transcrição não vazia, tamanho limitado e detecção básica de ausência de fala.
 - A transcrição entra como texto não confiável no mesmo `SalesAgent.turn`, mantendo remetente e conversa. Não há TTS ou envio de áudio. Pedido de fotos via voz recebe orientação textual para pedir imagens por escrito.
 - Exclusão solicitada por voz exige confirmação escrita, evitando ação destrutiva sobre transcrição possivelmente incorreta.
@@ -105,7 +105,9 @@ Fontes: [contrato Evolution](https://docs.evoapicloud.com/api-reference/chat-con
 | `EVOLUTION_AUDIO_ENABLED` | `false`; ativação explícita de voz |
 | `AUDIO_MAX_BYTES` | `2000000` |
 | `AUDIO_MAX_SECONDS` | `120` |
-| `STT_PROVIDER` | `disabled`; implementação inicial `groq` |
+| `STT_PROVIDER` | `disabled`, `groq` ou `whisper_local` |
+| `STT_WHISPER_BINARY` | Caminho do `whisper-cli` do whisper.cpp para transcrição local |
+| `STT_WHISPER_MODEL_PATH` | Caminho do modelo GGML multilíngue para transcrição local |
 | `STT_MODEL` | `whisper-large-v3-turbo` |
 | `STT_API_KEY` | Segredo próprio do STT; não é automaticamente o token do LLM |
 | `STT_TIMEOUT_SECONDS` | `30` |
@@ -115,11 +117,13 @@ Fontes: [contrato Evolution](https://docs.evoapicloud.com/api-reference/chat-con
 
 Áudio habilitado sem STT válido impede startup. Preencher segredos por mecanismo privado e conferir modelo/permissões antes do piloto. Não foi criado `.env` com credenciais no checkout de avaliação.
 
+O modo local requer FFmpeg no PATH e usa o modelo multilíngue com idioma português. Ele funciona com qualquer LLM da Lia. Apenas o texto transcrito segue para o fluxo de resposta. Em um piloto de CPU, comece com áudios curtos e meça a latência antes de ajustar `AUDIO_MAX_SECONDS`.
+
 A documentação Groq consultada informa US$ 0,04/h para Whisper Turbo e cobrança mínima de 10 segundos por request. Valores podem mudar; estimativa usa somente tarifa configurada. Sem tarifa ou tokens, custo fica desconhecido, não zero. Timeout pode ter cobrança não confirmada. Tokens dos mocks não representam consumo real.
 
 ## Persistência e privacidade
 
-Migração SQLite aditiva: `input_type`, `audio_ref`, `metrics`; teste preserva linhas do esquema anterior. Referência de áudio é limpa após normalização/resposta pronta ou finalização. Não há arquivo de áudio em disco no aplicativo; isso não significa retenção zero na Evolution/WhatsApp/Groq.
+Migração SQLite aditiva: `input_type`, `audio_ref`, `metrics`; teste preserva linhas do esquema anterior. Referência de áudio é limpa após normalização/resposta pronta ou finalização. O Whisper local usa arquivos temporários privados em memória quando `/dev/shm` está disponível. Esses arquivos são removidos ao terminar a transcrição. Evolution, WhatsApp e provedores têm suas próprias políticas de retenção.
 
 Histórico compacto de transcrição pode permanecer no estado da conversa, como mensagens escritas. Exclusão local limpa perfil, conversa, oportunidades e pendências. Conteúdos de inbox/outbox e perfis antigos são limpos após 30 dias, no startup e em manutenção horária do worker. Tombstones opacos permanecem contra replay. Exclusão é lógica; não garante remoção forense de WAL/backups ou dados nos provedores.
 

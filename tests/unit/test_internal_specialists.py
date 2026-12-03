@@ -249,7 +249,7 @@ def test_schema_cannot_choose_specialist_permissions(topic):
 
 async def test_name_question_cannot_block_a_new_photo_request(agent):
     await agent.turn("internal", "Oi")
-    response = await agent.turn("internal", "Me mostra fotos do C10")
+    response = await agent.turn("internal", "Me mostra fotos do C10 elétrico")
     assert state(agent)["active_specialist"] == "knowledge"
     assert response.media_ids
     assert state(agent)["lead_profile"]["display_name"] is None

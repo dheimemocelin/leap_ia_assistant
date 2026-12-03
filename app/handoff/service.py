@@ -9,6 +9,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.domain.lead_summary import lead_summary
+
 
 class DeliveryStatus(StrEnum):
     PREPARED = "prepared"
@@ -34,6 +36,7 @@ class HandoffContract(BaseModel):
     ] = "not_requested"
     reason: Literal["customer_requested", "offer_accepted"]
     summary: str
+    qualification: dict | None = None
     consent: Literal["granted", "revoked"]
     consent_at: datetime
     consent_scope: str
@@ -89,9 +92,7 @@ class HandoffService:
                 raise ValueError("Customer authorization required")
             if not p.get("handoff_summary"):
                 raise ValueError("Authorized summary required")
-            if not p.get("contact_name") or not re.fullmatch(
-                r"\d{10,15}", p.get("contact_phone") or ""
-            ):
+            if not re.fullmatch(r"\d{10,15}", p.get("contact_phone") or ""):
                 raise ValueError("Minimum authorized contact required")
         if any(
             persisted.get(k) != profile.get(k)
@@ -130,10 +131,11 @@ class HandoffService:
                 if x
             )[:600]
             or "Pedido explícito de continuidade comercial.",
+            qualification=lead_summary(profile),
             consent="granted",
             consent_at=profile["consent_at"],
             consent_scope=scope,
-            name=profile["contact_name"],
+            name=profile.get("contact_name"),
             phone=profile["contact_phone"],
         )
         saved = self.store.prepare_handoff(owner, conversation_id, record.model_dump(mode="json"))

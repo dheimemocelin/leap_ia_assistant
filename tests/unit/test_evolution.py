@@ -389,3 +389,80 @@ def test_invalid_typing_configuration_is_rejected(delay):
         EvolutionAdapter(
             "https://evolution.invalid", "synthetic-key", "test-instance", typing_delay_ms=delay
         )
+
+
+async def test_approved_price_survives_whatsapp_outbox_and_adapter(inbox):
+    from app.policy.catalog_pricing import PRICE_SOURCE, starting_price_text
+
+    store, client = inbox
+    delivered = []
+    expected = starting_price_text("B10", offer=True)
+
+    def transport(request):
+        delivered.append(json.loads(request.content)["text"])
+        return httpx.Response(201, json={"key": {"id": "accepted-price"}})
+
+    class PriceAgent:
+        async def turn(self, *args, **kwargs):
+            return AssistantResponse(
+                text=expected, confidence=Confidence.GROUNDED, source_ids=[PRICE_SOURCE]
+            )
+
+    adapter = EvolutionAdapter(
+        "https://evolution.invalid",
+        "synthetic-key",
+        "test-instance",
+        transport=httpx.MockTransport(transport),
+    )
+    worker = EvolutionWorker(store, PriceAgent(), adapter, send_enabled=True)
+    client.post("/hooks/evolution/test-instance", json=event("Qual o valor?"), headers=headers())
+    queued = store.claim()
+    assert queued is not None
+    answer = await worker.agent.turn()
+    store.response_ready(queued["event_id"], answer.model_dump(mode="json"))
+    assert await worker.once()
+    assert delivered == [expected]
+    assert store.counts() == {"sent": 1}
+
+
+@pytest.mark.parametrize("lid", [False, True])
+async def test_name_and_vehicle_selection_react_to_the_original_messages(inbox, monkeypatch, lid):
+    from tests.unit.test_lia_v2 import make_agent
+
+    store, client = inbox
+    monkeypatch.setattr(settings, "evolution_reactions_enabled", True)
+    reactions = []
+    texts = []
+
+    def transport(request):
+        if request.url.path.endswith("/sendReaction/test-instance"):
+            reactions.append(json.loads(request.content))
+        elif request.url.path.endswith("/sendText/test-instance"):
+            texts.append(json.loads(request.content)["text"])
+        return httpx.Response(201, json={"key": {"id": "accepted"}})
+
+    adapter = EvolutionAdapter(
+        "https://evolution.invalid", "synthetic-key", "test-instance",
+        transport=httpx.MockTransport(transport),
+    )
+    worker = EvolutionWorker(store, make_agent(), adapter, send_enabled=True)
+    jid = "12345678901@lid" if lid else NUMBER + "@s.whatsapp.net"
+    key = {"remoteJid": jid}
+    if lid:
+        key["remoteJidAlt"] = NUMBER + "@s.whatsapp.net"
+    path = "/hooks/evolution/test-instance"
+    for text, identifier in [
+        ("Oi", "hello"), ("Pessoa Sintetica", "name"), ("Quero conhecer o B10", "menu"),
+        ("gostei vou no 2", "select"), ("Qual a autonomia?", "question"),
+    ]:
+        body = event(text, identifier, **key)
+        assert client.post(path, json=body, headers=headers()).json() == {"status": "queued"}
+        assert await worker.once() and await worker.once()
+        assert client.post(path, json=body, headers=headers()).json() == {"status": "duplicate"}
+    assert reactions == [
+        {"key": {"remoteJid": jid, "id": "name", "fromMe": False}, "reaction": "✅"},
+        {"key": {"remoteJid": jid, "id": "select", "fromMe": False}, "reaction": "🔋"},
+    ]
+    assert "Pessoa Sintetica!" in texts[1] and "✅" not in texts[1]
+    with store.connect() as db:
+        assert not db.execute("SELECT 1 FROM pilot_wa_inbox WHERE reaction_ref != ''").fetchone()

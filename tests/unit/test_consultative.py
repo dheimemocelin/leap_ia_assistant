@@ -186,10 +186,11 @@ async def test_repeated_greeting_does_not_repeat_showroom_script(agent):
     assert "?" not in second.text
 
 
-async def test_c10_without_powertrain_uses_only_approved_canonical_variant(agent):
+async def test_c10_without_powertrain_asks_which_variant(agent):
     response = await agent.turn("journey", "Quero conhecer o C10")
-    assert response.media_ids and all("c10-bev" in x for x in response.media_ids)
-    assert profile(agent).powertrain == "BEV"
+    assert not response.media_ids
+    assert "elétrica" in response.text and "ultra-híbrida" in response.text
+    assert profile(agent).powertrain is None
 
 
 async def test_no_new_contact_data_without_explicit_consent(agent):

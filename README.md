@@ -69,7 +69,7 @@ Veja a [arquitetura](docs/architecture.md), os [contratos](docs/contracts.md) e 
 
 ## Limites que fazem parte do produto
 
-A Lia se identifica como assistente virtual. Não informa preços, descontos, parcelas, financiamento ou valores de avaliação de usados. Não negocia, promete estoque, reserva nem conclui vendas.
+A Lia se identifica como assistente virtual. Com foco comercial e ciclo de conversa V2 habilitados, responde com os valores “a partir de” por motorização do B10 e do C10 somente pela tabela aprovada e com confirmação na loja. Descontos, valores exatos, cálculos de parcelas, condições de financiamento e valores de avaliação de usados ficam com a loja. A Lia não negocia, promete estoque, reserva nem conclui vendas.
 
 Características técnicas exigem evidências aprovadas. Conversar sobre a rotina do cliente não autoriza inventar autonomia real, economia, rentabilidade ou aceitação em plataformas. O piloto comercial não oferece diagnóstico de defeitos ou assistência técnica.
 
